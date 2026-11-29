@@ -76,4 +76,24 @@ describe('Octree', () => {
     expect(res.length).toBe(1);
     expect(res[0].index).toBe(1);
   });
+
+  it('should handle heap pruning and empty/disjoint queries on subdivided octrees', () => {
+    const N = 120;
+    const xs = new Float32Array(N);
+    const ys = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      xs[i] = (i % 12) * 10 - 55;
+      ys[i] = Math.floor(i / 12) * 10 - 55;
+    }
+    const tree = new Octree({ minX: -60, maxX: 60, minY: -60, maxY: 60, minZ: -60, maxZ: 60 });
+    tree.buildFrom2D(xs, ys, N);
+
+    const nearest = tree.queryNearest2D(-54, -54, 3);
+    expect(nearest).toHaveLength(3);
+    expect(nearest[0].distance).toBeLessThanOrEqual(nearest[1].distance);
+    expect(nearest[1].distance).toBeLessThanOrEqual(nearest[2].distance);
+
+    expect(tree.queryRadius(500, 500, 500, 5)).toEqual([]);
+    expect(tree.queryAABB({ minX: 200, maxX: 300, minY: 200, maxY: 300, minZ: -1, maxZ: 1 })).toEqual([]);
+  });
 });

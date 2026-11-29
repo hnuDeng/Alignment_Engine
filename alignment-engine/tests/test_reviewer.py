@@ -343,3 +343,12 @@ class TestReviewDecisionCompleteness:
         assert decision.ast_issues == []
         assert decision.executed is True
         assert decision.execution_log is not None
+
+    def test_generate_script_safely_escapes_special_sample_ids(self) -> None:
+        """包含引号或换行的 sample_id 应被安全转义，不能破坏脚本语法。"""
+        reviewer = Reviewer(dry_run=True)
+        report = _make_drift_report(['id"1', 'id\\2\nprint("x")'])
+        script = reviewer.generate_script(report)
+        decision = reviewer.ast_static_check(script)
+        assert decision.ast_check_passed is True
+        assert decision.ast_issues == []

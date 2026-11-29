@@ -123,4 +123,50 @@ describe('OrbitController', () => {
     unbind();
     expect(div.removeEventListener).toHaveBeenCalledTimes(5);
   });
+
+  it('should notify updates, animate panTo and inertia, and clamp zoom', () => {
+    const updates: Float32Array[] = [];
+    controller.onUpdate = (vp) => updates.push(vp);
+    controller.setZoom(10000);
+    expect(controller.zoom).toBe(1000);
+    controller.setZoom(0.001);
+    expect(controller.zoom).toBe(0.1);
+    expect(controller.target).toEqual({ x: 0, y: 0 });
+    expect(updates.length).toBeGreaterThanOrEqual(2);
+
+    const rafQueue: FrameRequestCallback[] = [];
+    const origRaf = global.requestAnimationFrame;
+    const origCancel = global.cancelAnimationFrame;
+    const origNow = performance.now;
+    let nowMs = 0;
+    performance.now = () => nowMs;
+    global.requestAnimationFrame = (cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    };
+    global.cancelAnimationFrame = jest.fn();
+
+    controller.panTo(50, 100, 100);
+    nowMs = 50;
+    rafQueue.shift()?.(nowMs);
+    nowMs = 100;
+    rafQueue.shift()?.(nowMs);
+    expect(controller.target.x).toBeCloseTo(50);
+    expect(controller.target.y).toBeCloseTo(100);
+
+    const div = document.createElement('div');
+    const unbind = controller.bind(div);
+    const ctrl = controller as any;
+    ctrl._velocity = { x: 10, y: -5 };
+    ctrl._isDragging = false;
+    rafQueue.shift()?.(nowMs + 16);
+    expect(controller.target.x).toBeGreaterThan(50);
+
+    unbind();
+    expect(global.cancelAnimationFrame).toHaveBeenCalled();
+
+    global.requestAnimationFrame = origRaf;
+    global.cancelAnimationFrame = origCancel;
+    performance.now = origNow;
+  });
 });

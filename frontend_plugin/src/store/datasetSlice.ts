@@ -39,8 +39,8 @@ export const INITIAL_DATASET_STATE: DatasetState = {
     totalSamples: 0,
     driftCount: 0,
     labelDistribution: {},
-    meanIsolationScore: 0,
-    maxIsolationScore: 0,
+    meanIsolationScore: null,
+    maxIsolationScore: null,
   },
   reportOrder: [],
   reviewLogOrder: [],
@@ -88,6 +88,7 @@ export function datasetReducer(state: DatasetState, action: DatasetAction): Data
       const { entities, reportOrder } = DataNormalizer.mergeReport(
         state.entities,
         action.report,
+        state.reportOrder,
       );
       return {
         ...state,

@@ -78,4 +78,25 @@ describe('BufferGeometryManager', () => {
     expect(rgb[0]).toBeGreaterThanOrEqual(0);
     expect(rgb[0]).toBeLessThanOrEqual(1);
   });
+
+  it('should handle clamping, out-of-bounds updates, and no-op upload/draw safely', () => {
+    const uninitialized = new BufferGeometryManager({ maxPoints: 2 });
+    uninitialized.upload();
+    uninitialized.draw();
+    uninitialized.dispose();
+
+    manager.initGL(gl);
+    manager.draw(); // count === 0 no-op
+    manager.upload(); // not dirty no-op
+
+    const many = Array.from({ length: 105 }, (_, idx) => ({
+      x: idx, y: idx, z: 1, r: 0.2, g: 0.4, b: 0.6, a: 0.8, size: 6, glowIntensity: 0.5, selected: true,
+    }));
+    manager.setPoints(many);
+    expect(manager.count).toBe(100);
+
+    manager.updatePosition(999, 1, 2); // out of bounds ignored
+    manager.updateSelection([999, 0], false);
+    manager.upload();
+  });
 });

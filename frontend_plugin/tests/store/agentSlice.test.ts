@@ -90,5 +90,38 @@ describe("agentSlice Reducer", () => {
             state = agentReducer(state, { type: 'SELECTION_CLEAR' });
             expect(state.selection).toEqual([]);
         });
+
+        it('should validate invalid payload and state transitions and handle no-op actions', () => {
+            expect(() => agentReducer(initialState, { type: 'INIT_PIPELINE', payload: { taskId: '' } })).toThrow(/InvalidPayloadException/);
+            expect(() => agentReducer(initialState, { type: 'ANALYZE_START' })).toThrow(/StateTransitionException/);
+            expect(() => agentReducer(initialState, { type: 'ANALYZE_COMPLETE', payload: { driftScore: 1.5, anomalousIds: [] } })).toThrow(/InvalidPayloadException/);
+
+            const noopActions: ActionType[] = [
+                { type: 'EXTRACT_PROGRESS', payload: { count: 1 } },
+                { type: 'EXTRACT_COMPLETE' },
+                { type: 'ANALYZE_PROGRESS', payload: { vramUsage: 50 } },
+                { type: 'REVIEW_AST_CHECK', payload: { passed: true, violations: [] } },
+                { type: 'UMAP_PROJECTION_START' },
+                { type: 'UMAP_PROJECTION_COMPLETE', payload: { coordinates: [] } },
+                { type: 'CLUSTER_DETECTED', payload: { clusterId: 'c1', centroid: [0] } },
+                { type: 'VIEW_CHANGE', payload: { viewName: 'grid' } },
+                { type: 'THEME_TOGGLE' },
+                { type: 'LAYOUT_UPDATE', payload: { panelSizes: [50, 50] } },
+                { type: 'MODEL_LOAD_START', payload: { modelName: 'clip' } },
+                { type: 'MODEL_LOAD_COMPLETE' },
+                { type: 'VRAM_WARNING', payload: { usagePercent: 95 } },
+                { type: 'SOCKET_CONNECTING' },
+                { type: 'SOCKET_CONNECTED' },
+                { type: 'SOCKET_DISCONNECTED' },
+                { type: 'SOCKET_ERROR', payload: { code: 1006 } },
+                { type: 'SYNC_STATE_REQUEST' },
+                { type: 'SYNC_STATE_RECEIVE', payload: { state: {} } },
+                { type: 'PING' },
+                { type: 'PONG' },
+            ];
+            for (const action of noopActions) {
+                expect(agentReducer(initialState, action)).toBe(initialState);
+            }
+        });
     });
 });
