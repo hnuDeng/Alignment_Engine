@@ -75,8 +75,12 @@ def test_offline_mode_uses_only_mock_extraction_and_numpy(monkeypatch):
 
 def test_local_websocket_transport_sends_report_and_recovers_from_bad_input():
     from functools import partial
-    from websockets import connect
-    from websockets.server import serve
+    try:
+        from websockets.asyncio.client import connect
+        from websockets.asyncio.server import serve
+    except ImportError:  # pragma: no cover - legacy websockets < 13
+        from websockets import connect
+        from websockets.server import serve
 
     async def exchange():
         async with serve(partial(server.pipeline_handler, offline=True), "127.0.0.1", 0) as listener:

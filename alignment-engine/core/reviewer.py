@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import json
 import logging
 from typing import List, Optional, Set
 
@@ -120,7 +121,7 @@ class Reviewer:
         logger.info("Reviewer 初始化完成 | dry_run=%s", dry_run)
 
     def generate_script(self, report: DriftReport) -> str:
-        ids_repr = ", ".join(f'"{sid}"' for sid in report.drift_sample_ids)
+        ids_repr = json.dumps(report.drift_sample_ids)
         mode_comment = (
             "# [Mock 模式] 仅记录日志，不实际操作数据集"
             if self.dry_run
@@ -137,7 +138,7 @@ class Reviewer:
 import logging
 _script_logger = logging.getLogger("reviewer.generated_script")
 
-drift_ids = [{ids_repr}]
+drift_ids = {ids_repr}
 
 _script_logger.info("开始标记 %d 个漂移样本...", len(drift_ids))
 

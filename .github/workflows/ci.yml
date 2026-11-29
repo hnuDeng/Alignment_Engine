@@ -56,7 +56,7 @@ jobs:
         cd frontend_plugin
         npm run build
 
-    - name: Run Jest
+    - name: Run Jest with Coverage
       run: |
         cd frontend_plugin
-        npm test
+        npm run test:coverage -- --runInBand

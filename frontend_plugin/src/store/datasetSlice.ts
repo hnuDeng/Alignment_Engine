@@ -88,6 +88,7 @@ export function datasetReducer(state: DatasetState, action: DatasetAction): Data
       const { entities, reportOrder } = DataNormalizer.mergeReport(
         state.entities,
         action.report,
+        state.reportOrder,
       );
       return {
         ...state,

@@ -6,7 +6,11 @@ import logging
 import uuid
 
 from websockets.exceptions import ConnectionClosed
-from websockets.server import serve
+
+try:
+    from websockets.asyncio.server import serve
+except ImportError:  # pragma: no cover - legacy websockets < 13
+    from websockets.server import serve
 
 from core.analyzer import Analyzer
 from core.extractor import Extractor

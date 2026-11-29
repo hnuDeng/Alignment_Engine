@@ -134,3 +134,133 @@ test("a malformed report source is ignored before rendering", () => {
   act(() => { LocalSocket.instance.open(); LocalSocket.instance.receive(JSON.stringify(bad)); });
   expect(screen.queryByText("far")).toBeNull();
 });
+
+test("useDriftStream handles umap_update, review_log, decisions, highlights, reconnect, and reset", () => {
+  let latestApi!: ReturnType<typeof useDriftStream>;
+  function Harness({ autoConnect = true }: { autoConnect?: boolean }) {
+    const api = useDriftStream({
+      wsEndpoint: "ws://local",
+      autoConnect,
+      wsConfig: { reconnectBaseMs: 50, reconnectMaxMs: 200, heartbeatTimeoutMs: 1000 },
+    });
+    latestApi = api;
+    return <div data-testid="count">{api.state.reports.length}:{api.state.reviewLogs.length}</div>;
+  }
+
+  render(<Harness />);
+  act(() => LocalSocket.instance.open());
+  act(() => {
+    LocalSocket.instance.receive(JSON.stringify({
+      type: "umap_update",
+      seq: 1,
+      payload: {
+        snapshotId: "snap-1",
+        timestamp: "2026-10-27T00:00:00Z",
+        points: [{ sampleId: "s-1", x: 1, y: 2, labelId: 0, label: "cat", isDrift: false }],
+        labelColorMap: { 0: "#fff" },
+      },
+    }));
+    LocalSocket.instance.receive(JSON.stringify({
+      type: "review_log",
+      seq: 2,
+      payload: {
+        logId: "log-1",
+        reportId: "rep-1",
+        timestamp: "2026-10-27T00:00:00Z",
+        generatedScript: "print(1)",
+        astCheckPassed: true,
+        astIssues: [],
+        sandboxSuccess: true,
+        sandboxLog: "ok",
+        sandboxTimeMs: 3,
+        userDecision: "pending",
+      },
+    }));
+    LocalSocket.instance.receive(JSON.stringify({
+      type: "review_log",
+      seq: 3,
+      payload: {
+        logId: "log-1",
+        reportId: "rep-1",
+        timestamp: "2026-10-27T00:00:00Z",
+        generatedScript: "print(1)",
+        astCheckPassed: true,
+        astIssues: [],
+        sandboxSuccess: true,
+        sandboxLog: "ok",
+        sandboxTimeMs: 3,
+        userDecision: "pending",
+      },
+    }));
+  });
+  expect(latestApi.state.umapSnapshot?.snapshotId).toBe("snap-1");
+  expect(latestApi.state.reviewLogs).toHaveLength(1);
+
+  act(() => latestApi.sendUserDecision("log-1", "rejected", "unsafe"));
+  expect(latestApi.state.reviewLogs[0].userDecision).toBe("rejected");
+  expect(JSON.parse(LocalSocket.instance.sent[0])).toEqual({
+    type: "user_decision",
+    logId: "log-1",
+    decision: "rejected",
+    reason: "unsafe",
+  });
+
+  act(() => latestApi.toggleHighlight(["s-1"]));
+  expect(latestApi.state.highlightedSampleIds.has("s-1")).toBe(true);
+  act(() => latestApi.toggleHighlight(["s-1"]));
+  expect(latestApi.state.highlightedSampleIds.has("s-1")).toBe(false);
+  act(() => latestApi.toggleHighlight(["s-2"]));
+  act(() => latestApi.clearHighlights());
+  expect(latestApi.state.highlightedSampleIds.size).toBe(0);
+
+  act(() => LocalSocket.instance.onerror?.());
+  expect(latestApi.state.connectionStatus).toBe("error");
+
+  act(() => latestApi.disconnect());
+  expect(latestApi.state.connectionStatus).toBe("disconnected");
+  act(() => latestApi.connect());
+  act(() => LocalSocket.instance.open());
+  act(() => LocalSocket.instance.close());
+  act(() => jest.advanceTimersByTime(50));
+
+  act(() => latestApi.reset());
+  expect(latestApi.state.reviewLogs).toEqual([]);
+});
+
+test("useDriftStream handles WebSocket constructor errors and AgentCopilotPanel controls", () => {
+  const wire = JSON.parse(readFileSync(path.join(__dirname, "websocketWire.json"), "utf8")) as string[];
+  const setSelectedSamples = jest.fn();
+  const bridge = { setSelectedSamples, getDatasetName: () => "fixture", flashSamples: () => {} };
+  render(<AgentCopilotPanel wsEndpoint="ws://local" datasetBridge={bridge} />);
+  act(() => { LocalSocket.instance.open(); LocalSocket.instance.receive(wire[0]); LocalSocket.instance.receive(wire[1]); });
+
+  fireEvent.click(screen.getByText("展开详情 ▼"));
+  expect(screen.getByText("收起详情 ▲")).toBeTruthy();
+  fireEvent.click(screen.getByText("收起详情 ▲"));
+  expect(screen.getByText("展开详情 ▼")).toBeTruthy();
+
+  fireEvent.click(screen.getByText("清除高亮"));
+  expect(setSelectedSamples).toHaveBeenLastCalledWith([]);
+
+  fireEvent.click(screen.getByText("断开"));
+  expect(screen.getByText("连接")).toBeTruthy();
+  fireEvent.click(screen.getByText("连接"));
+  act(() => LocalSocket.instance.open());
+  expect(screen.getByText("断开")).toBeTruthy();
+
+  // Duplicate reportId is ignored
+  act(() => {
+    const dup = JSON.parse(wire[1]);
+    dup.seq = 9;
+    LocalSocket.instance.receive(JSON.stringify(dup));
+  });
+  expect(screen.getByText(/1 份报告 · 2 个待审样本/)).toBeTruthy();
+
+  const ThrowingWs = function () {
+    throw new Error("cannot connect");
+  } as unknown as typeof WebSocket;
+  global.WebSocket = ThrowingWs;
+  fireEvent.click(screen.getByText("断开"));
+  fireEvent.click(screen.getByText("连接"));
+  expect(screen.getByText("连接错误")).toBeTruthy();
+});

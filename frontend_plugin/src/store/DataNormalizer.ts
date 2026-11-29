@@ -34,6 +34,7 @@ export class DataNormalizer {
   static mergeReport(
     entities: NormalizedEntities,
     report: DriftReport,
+    existingOrder: string[] = [],
   ): { entities: NormalizedEntities; reportOrder: string[] } {
     // 1. Flatten samples
     const newSamples: Record<string, NormalizedSample> = { ...entities.samples };
@@ -73,9 +74,12 @@ export class DataNormalizer {
     };
 
     // 4. Prepend to report order (newest first)
+    const previousOrder = existingOrder.length > 0
+      ? existingOrder
+      : ((entities as unknown as { _reportOrder?: string[] })._reportOrder ?? []);
     const reportOrder = [
       report.reportId,
-      ...((entities as unknown as { _reportOrder?: string[] })._reportOrder ?? []),
+      ...previousOrder,
     ];
     // Deduplicate
     const seen = new Set<string>();
@@ -266,7 +270,7 @@ export class DataNormalizer {
     let currentOrder = existingOrder;
 
     for (const report of reports) {
-      const result = DataNormalizer.mergeReport(currentEntities, report);
+      const result = DataNormalizer.mergeReport(currentEntities, report, currentOrder);
       currentEntities = result.entities;
       currentOrder = result.reportOrder;
     }

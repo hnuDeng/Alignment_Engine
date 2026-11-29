@@ -132,7 +132,7 @@ For legacy `drift_event` messages without report metadata, the panel identifies 
 
 ## 🧪 Development & Testing
 
-CI runs backend tests, frontend tests, TypeScript checking, and the frontend build. Coverage must be measured locally; the optional frontend coverage command enforces the thresholds in `frontend_plugin/jest.config.js`.
+CI runs backend tests with coverage reporting, frontend Jest tests with the coverage thresholds in `frontend_plugin/jest.config.js`, TypeScript checking, and the frontend build.
 
 **Run Backend Tests (Pytest):**
 ```bash
