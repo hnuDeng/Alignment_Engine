@@ -24,6 +24,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import { useDriftStream } from "../hooks/useDriftStream";
 import type { AgentCopilotPanelProps, WsConnectionStatus } from "../types";
 import { DriftAlert } from "./DriftAlert";
+import { EmbeddingComparison } from "./EmbeddingComparison";
 
 // ══════════════════════════════════════════════════════════════
 // 样式常量
@@ -115,6 +116,8 @@ export const AgentCopilotPanel: React.FC<AgentCopilotPanelProps> = ({
 }) => {
   const {
     state,
+    comparison,
+    requestComparison,
     connect,
     disconnect,
     toggleHighlight,
@@ -222,7 +225,8 @@ export const AgentCopilotPanel: React.FC<AgentCopilotPanelProps> = ({
 
       {/* ── 报告列表 ── */}
       <div style={REPORTS_AREA_STYLE}>
-        {state.reports.length === 0 ? (
+        {comparison && <EmbeddingComparison state={comparison} onOpen={requestComparison} connected={isConnected} />}
+        {state.reports.length === 0 && !comparison ? (
           <div
             style={{
               textAlign: "center",

@@ -10,7 +10,7 @@
  *  5. 高亮样本 ID 集合管理
  */
 
-import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import {
   AgentCopilotAction,
@@ -21,6 +21,7 @@ import {
   UmapSnapshot,
 } from "../types";
 import { parseDriftMessage } from "../utils/websocket";
+import { ComparisonViewState, parseComparisonMessage, updateComparisonView } from "../utils/comparisonProtocol";
 
 // ══════════════════════════════════════════════════════════════
 // 初始状态
@@ -153,6 +154,8 @@ interface UseDriftStreamOptions {
 
 interface UseDriftStreamReturn {
   state: AgentCopilotState;
+  comparison: ComparisonViewState | null;
+  requestComparison: (runId: string) => void;
   connect: () => void;
   disconnect: () => void;
   toggleHighlight: (sampleIds: string[]) => void;
@@ -168,6 +171,7 @@ export function useDriftStream(
   const config = { ...DEFAULT_WS_CONFIG, ...wsConfig };
 
   const [state, dispatch] = useReducer(copilotReducer, INITIAL_STATE);
+  const [comparison, setComparison] = useState<ComparisonViewState | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heartbeatTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -252,6 +256,18 @@ export function useDriftStream(
     };
 
     ws.onmessage = (event: MessageEvent) => {
+      const diagnostic = parseComparisonMessage(event.data);
+      if (diagnostic) {
+        if (diagnostic.seq > lastSeq.current) {
+          lastSeq.current = diagnostic.seq;
+          startHeartbeat();
+          if (diagnostic.type === "comparison_catalog" || diagnostic.type === "comparison_report") {
+            dispatchRef.current({ type: "SERVER_ERROR", message: null });
+          }
+          setComparison(previous => updateComparisonView(previous ?? { runs: [] }, diagnostic));
+        }
+        return;
+      }
       const msg = parseDriftMessage(event.data);
       if (!msg || msg.seq <= lastSeq.current) return;
       lastSeq.current = msg.seq;
@@ -336,6 +352,7 @@ export function useDriftStream(
 
   useEffect(() => {
     disposed.current = false;
+    setComparison(null);
     if (autoConnect) connectFn();
     return () => {
       disposed.current = true;
@@ -384,11 +401,20 @@ export function useDriftStream(
 
   const reset = useCallback(() => {
     dispatch({ type: "RESET" });
+    setComparison(null);
+  }, []);
+
+  const requestComparison = useCallback((runId: string) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: "comparison_get", schemaVersion: 1, payload: { runId } }));
+    }
   }, []);
 
   return useMemo(
     () => ({
       state,
+      comparison,
+      requestComparison,
       connect,
       disconnect,
       toggleHighlight,
@@ -396,6 +422,6 @@ export function useDriftStream(
       sendUserDecision,
       reset,
     }),
-    [state, connect, disconnect, toggleHighlight, clearHighlights, sendUserDecision, reset]
+    [state, comparison, requestComparison, connect, disconnect, toggleHighlight, clearHighlights, sendUserDecision, reset]
   );
 }

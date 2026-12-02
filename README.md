@@ -130,6 +130,70 @@ The report's `centroidDistance` is the analyzer's per-sample Euclidean distance,
 
 For legacy `drift_event` messages without report metadata, the panel identifies the timestamp as local receipt time and the analysis mode as unavailable. Server error messages remain visible independently of the connection indicator; a subsequent heartbeat does not erase the error. A new stream clears the previous server error.
 
+## Local embedding comparisons
+
+From `alignment-engine`, seed a local SQLite database with reproducible, synthetic embeddings and start the standalone browser dashboard. The commands use the installed Python, NumPy, SciPy and websockets.
+
+```powershell
+python -m embedding_comparison demo
+python -m embedding_comparison serve
+```
+
+Open [the local dashboard](http://127.0.0.1:8000). It replays the latest saved run on connection. Select another run from the history or choose a baseline and batch to run a comparison. The demo includes an independent same-distribution batch, a sparse outlier, a spread change and a location shift. Use `--http-port` and `--ws-port` after `serve` to select different ports. Stop the server with Ctrl+C.
+
+For your own embeddings, put `--database team-embeddings.sqlite` before each subcommand. Batches and baseline versions are immutable. Repeating the same comparison against the same baseline with the same options returns its saved run.
+
+```powershell
+python -m embedding_comparison --database team-embeddings.sqlite import reference.jsonl
+python -m embedding_comparison --database team-embeddings.sqlite import current.csv
+python -m embedding_comparison --database team-embeddings.sqlite reference team-v1 reference
+python -m embedding_comparison --database team-embeddings.sqlite compare team-v1 current
+python -m embedding_comparison --database team-embeddings.sqlite history
+python -m embedding_comparison --database team-embeddings.sqlite export run-1 comparison.json
+```
+
+Use the IDs from the files and CLI output. Export creates a new JSON file with the report and projection. Choose a fresh output filename when an export already exists.
+
+### Batch format
+
+A UTF-8 JSON batch uses the following structure. A reference batch needs at least 10 samples.
+
+```json
+{
+  "schemaVersion": 1,
+  "batchId": "current",
+  "source": "local embedding export",
+  "dataNature": "observed",
+  "embeddingSpace": "model-and-preprocessing-v1",
+  "dimensions": 2,
+  "samples": [
+    {"sampleId": "sample-1", "embedding": [0.25, -0.5]}
+  ]
+}
+```
+
+For JSONL, put the batch metadata without `samples` on the first line and write one sample object per subsequent line. For CSV, repeat the metadata in every data row and place a JSON array in the quoted `embedding` column.
+
+```csv
+schemaVersion,batchId,source,dataNature,embeddingSpace,dimensions,sampleId,embedding
+1,current,local embedding export,observed,model-and-preprocessing-v1,2,sample-1,"[0.25,-0.5]"
+```
+
+Set `dataNature` to `observed`, `synthetic` or `unknown`. Use the same model and feature pipeline for batches with the same embedding space. Sample IDs must be unique within each batch. The importer accepts 1–512 dimensions, up to 50,000 rows and two million numeric entries, and files up to 64 MiB. Invalid vectors, missing values, duplicate IDs and incompatible embedding spaces return explicit errors. Numeric entries must be finite with magnitude at most 1e100.
+
+### Reading the results
+
+- The seeded split assigns one fifth each to calibration and held-out comparison, rounding down. The remaining fitting rows determine the mean, scale, RBF bandwidth and PCA. Constant fitting coordinates use unit scale. Each run applies those same fitted parameters.
+- The distribution test computes biased empirical RBF MMD² over full standardized vectors. The default is 199 permutations at α = 0.05, with up to 256 rows sampled uniformly without replacement from each group. Kernel bandwidth uses the median positive pairwise distance on up to 256 fitting rows. The report records group sizes, seed and test options. With fewer than 19 permutations the decision is unavailable because the smallest attainable p-value exceeds α.
+- Wasserstein distance and standardized mean differences are descriptive per-feature statistics. A sample's distance from the fitting center has an empirical p-value based on the independent calibration distances. The result gives threshold hits and a separate Top-K review list, with up to 256 hits displayed even when the total is larger. The PCA plot displays at most 256 points per group. Sample IDs are paired with the batch ID in all views.
+- A degenerate fit or insufficient samples can leave a statistic unavailable. Calibration requires at least 19 rows to resolve α = 0.05. The report records an explanation and preserves unavailable values as JSON `null`.
+
+### WebSocket and React
+
+Run `python server.py --offline --comparison-database embedding-diagnostics.sqlite` to serve both the legacy drift stream and comparison history. Pass `ws://localhost:8765/comparison` as `wsEndpoint` to the React panel to display saved comparisons and PCA. The standalone dashboard server exposes the comparison path on loopback.
+
+Comparison commands carry `type`, `schemaVersion: 1` and `payload`. Use `comparison_catalog` with an empty object, `comparison_history` with optional `limit` and `before`, `comparison_get` with `runId`, or `comparison_run` with `baselineVersion`, `batchId` and optional `seed`, `permutations` and `topK`. The server publishes `comparison_catalog`, `comparison_history`, `comparison_report` and `comparison_projection` with a per-connection sequence number. Report and projection use the same `runId`. The server publishes a run only after SQLite commits it.
+
 ## 🧪 Development & Testing
 
 CI runs backend tests with coverage reporting, frontend Jest tests with the coverage thresholds in `frontend_plugin/jest.config.js`, TypeScript checking, and the frontend build.

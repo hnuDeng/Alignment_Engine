@@ -3,6 +3,8 @@ import argparse
 from functools import partial
 import json
 import logging
+from pathlib import Path
+from urllib.parse import urlsplit
 import uuid
 
 from websockets.exceptions import ConnectionClosed
@@ -85,17 +87,55 @@ async def pipeline_handler(websocket, offline=False):
         logger.info("Client disconnected.")
 
 
-async def main(offline=False):
-    async with serve(partial(pipeline_handler, offline=offline), "localhost", 8765):
-        logger.info("WebSocket server listening on ws://localhost:8765")
+async def route_handler(websocket, offline=False, comparison_database=None, comparison_only=False):
+    request = getattr(websocket, "request", None)
+    path = request.path if request is not None else getattr(websocket, "path", "/")
+    if path == "/comparison":
+        if comparison_database is None:
+            await websocket.close(1008, "Comparison store is not configured")
+            return
+        headers = request.headers if request is not None else websocket.request_headers
+        origins = headers.get_all("Origin")
+        if origins and (len(origins) != 1 or not _is_loopback_origin(origins[0])):
+            await websocket.close(1008, "Comparison connections require a loopback origin")
+            return
+        from embedding_comparison.protocol import comparison_handler
+
+        await comparison_handler(websocket, comparison_database)
+    elif comparison_only:
+        await websocket.close(1008, "Use the /comparison endpoint")
+    else:
+        await pipeline_handler(websocket, offline=offline)
+
+
+def _is_loopback_origin(origin):
+    try:
+        url = urlsplit(origin)
+        return (
+            url.scheme in {"http", "https"}
+            and url.hostname in {"127.0.0.1", "localhost", "::1"}
+            and url.username is None and url.password is None
+            and not (url.path or url.query or url.fragment)
+        )
+    except ValueError:
+        return False
+
+
+async def main(offline=False, comparison_database=None, port=8765, comparison_only=False):
+    handler = partial(route_handler, offline=offline, comparison_database=comparison_database, comparison_only=comparison_only)
+    host = "127.0.0.1" if comparison_only else "localhost"
+    async with serve(handler, host, port):
+        logger.info("WebSocket server listening on ws://%s:%s", host, port)
         await asyncio.Future()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--offline", action="store_true", help="Use local mock samples and NumPy only")
+    parser.add_argument("--comparison-database", type=Path, help="Enable the version 1 /comparison route")
+    parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     try:
-        asyncio.run(main(offline=args.offline))
+        asyncio.run(main(offline=args.offline, comparison_database=args.comparison_database, port=args.port))
     except KeyboardInterrupt:
         logger.info("Server stopped.")

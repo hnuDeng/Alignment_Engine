@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useDriftStream } from "../../src/hooks/useDriftStream";
 import { DriftAlert } from "../../src/components/DriftAlert";
 import { AgentCopilotPanel } from "../../src/components/AgentCopilotPanel";
+import { parseComparisonMessage } from "../../src/utils/comparisonProtocol";
 
 class LocalSocket {
   static CONNECTING = 0;
@@ -66,6 +67,81 @@ test("invalid messages and server errors do not crash the panel", () => {
   render(<Panel />);
   act(() => { LocalSocket.instance.open(); LocalSocket.instance.receive("not json"); LocalSocket.instance.receive('{"type":"drift_report","seq":1,"payload":{}}'); LocalSocket.instance.receive('{"type":"drift_event","seq":2,"payload":[null]}'); LocalSocket.instance.receive('{"type":"error","seq":3,"payload":{"message":"failed"}}'); });
   expect(screen.getByTestId("status").textContent).toContain("connected");
+});
+
+const comparisonReport = {
+  schemaVersion: 1, runId: "run-10", baselineVersion: "v1", batchId: "batch-1", referenceBatchId: "reference",
+  algorithmVersion: "standardized-rbf-mmd-v1", executionMode: "local_numpy_scipy",
+  dataNature: "synthetic", referenceDataNature: "observed", embeddingSpace: "fixture-space", source: "test fixture",
+  createdAt: "2026-12-02T00:00:00+00:00", dimensions: 2,
+  distribution: {
+    decision: "significant", mmdSquared: .4, pValue: .005, alpha: .05, reason: null, permutations: 199,
+    sampling: { reference: { available: 40, used: 40 }, current: { available: 30, used: 30 } },
+  },
+  pointDiagnostics: {
+    thresholdMatchCount: 0, reason: null, thresholdMatches: [],
+    topK: [{ batchId: "batch-1", sampleId: "shared", distance: 2, calibrationPValue: .5 }],
+  },
+  featureEffects: [{ feature: 1, standardizedMeanShift: 2, wasserstein: 1 }],
+};
+
+const wireMessage = (type: string, seq: number, payload: unknown, schemaVersion = 1) =>
+  JSON.stringify({ type, seq, payload, schemaVersion });
+
+test("comparison history, fixed PCA and candidates are displayed independently of legacy drift reports", () => {
+  const bridge = { setSelectedSamples: jest.fn(), getDatasetName: () => "fixture", flashSamples: jest.fn() };
+  render(<AgentCopilotPanel wsEndpoint="ws://local/comparison" datasetBridge={bridge} />);
+  act(() => {
+    LocalSocket.instance.open();
+    LocalSocket.instance.receive(wireMessage("comparison_history", 1, {
+      runs: [
+        { runId: "run-10", batchId: "batch-1", baselineVersion: "v1", createdAt: comparisonReport.createdAt, decision: "significant", pValue: .005 },
+        { runId: "run-9", batchId: "batch-2", baselineVersion: "v1", createdAt: comparisonReport.createdAt, decision: "unavailable", pValue: null },
+      ],
+    }));
+    LocalSocket.instance.receive(wireMessage("error", 2, { message: "Temporary comparison error" }));
+  });
+  expect(screen.getByRole("alert").textContent).toContain("Temporary comparison error");
+  act(() => {
+    LocalSocket.instance.receive(wireMessage("comparison_report", 3, { ...comparisonReport, referenceBatchId: "batch-1 / shared" }));
+    LocalSocket.instance.receive(wireMessage("comparison_projection", 4, {
+      runId: "run-10", method: "PCA", baselineVersion: "v1", rank: 2, points: [
+        { batchId: "batch-1 / shared", sampleId: "shared", x: 0, y: 0, role: "reference" },
+        { batchId: "batch-1 / shared", sampleId: "entry", x: 1, y: 2, role: "reference" },
+        { batchId: "batch-1", sampleId: "shared / entry", x: 2, y: 3, role: "current" },
+      ],
+    }));
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText(/MMD² = 0.4/)).toBeTruthy();
+  expect(screen.getByText(/阈值命中 0/)).toBeTruthy();
+  expect(screen.getByText(/人工复核排序/)).toBeTruthy();
+  const plot = screen.getByRole("img", { name: "固定参考 PCA 投影" });
+  const markers = plot.querySelectorAll("circle");
+  fireEvent.click(markers[1]);
+  expect(markers[1].getAttribute("r")).toBe("5");
+  expect(markers[2].getAttribute("r")).toBe("3");
+  expect(bridge.setSelectedSamples).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /run-9/ }));
+  expect(JSON.parse(LocalSocket.instance.sent.slice(-1)[0] ?? "")).toEqual({
+    type: "comparison_get", schemaVersion: 1, payload: { runId: "run-9" },
+  });
+});
+
+test("comparison protocol rejects bad messages and keeps unavailable statistics null", () => {
+  const report = { ...comparisonReport, distribution: {
+    ...comparisonReport.distribution, decision: "unavailable", pValue: null, mmdSquared: null, reason: "Insufficient samples",
+  } };
+  expect(parseComparisonMessage(wireMessage("comparison_report", 4, report))).not.toBeNull();
+  expect(parseComparisonMessage(wireMessage("comparison_report", 4, report, 2))).toBeNull();
+  expect(parseComparisonMessage(wireMessage("comparison_report", 0, report))).toBeNull();
+  expect(parseComparisonMessage(wireMessage("comparison_report", 4, { ...report, featureEffects: [null] }))).toBeNull();
+  expect(parseComparisonMessage(wireMessage("comparison_report", 4, { ...report, distribution: { ...report.distribution, pValue: 4 } }))).toBeNull();
+  expect(parseComparisonMessage(wireMessage("comparison_history", 4, { runs: [null] }))).toBeNull();
+  expect(parseComparisonMessage(wireMessage("comparison_projection", 4, { method: "UMAP" }))).toBeNull();
+  expect(parseComparisonMessage(wireMessage("comparison_catalog", 1, { batches: [], baselines: [] }))).not.toBeNull();
+  expect(parseComparisonMessage(wireMessage("comparison_catalog", 1, { batches: [], baselines: [4] }))).toBeNull();
+  expect(parseComparisonMessage("not-json")).toBeNull();
 });
 
 test("fallback samples are presented as candidates, including an empty selection", () => {

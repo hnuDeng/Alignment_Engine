@@ -64,3 +64,5 @@ htmlcov/
 .coverage.*
 .venv/
 *.tsbuildinfo
+embedding-diagnostics.sqlite
+embedding-diagnostics.sqlite-journal

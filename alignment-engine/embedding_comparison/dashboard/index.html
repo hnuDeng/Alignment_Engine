@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <title>Alignment 嵌入诊断</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <strong>Alignment Engine</strong>
+    <span id="connection" role="status" data-connected="false">正在连接</span>
+  </header>
+  <div class="workspace">
+    <aside>
+      <form id="compare-form">
+        <h2>新建对比</h2>
+        <label for="baseline">参考基线</label>
+        <select id="baseline" required disabled></select>
+        <label for="batch">当前批次</label>
+        <select id="batch" required disabled></select>
+        <button id="compare" type="submit" disabled>运行对比</button>
+      </form>
+      <nav aria-label="对比历史">
+        <h2>运行历史</h2>
+        <p id="empty-history">正在读取</p>
+        <ul id="history"></ul>
+      </nav>
+    </aside>
+    <main>
+      <h1>嵌入分布诊断</h1>
+      <p id="error" role="alert" hidden></p>
+      <p id="empty-report">正在读取已保存的对比。</p>
+      <article id="report" hidden>
+        <section class="overview" aria-labelledby="run-title">
+          <div>
+            <p id="run-meta"></p>
+            <h2 id="run-title"></h2>
+            <p id="provenance"></p>
+          </div>
+          <strong id="verdict"></strong>
+        </section>
+        <dl class="metrics">
+          <div><dt>MMD²</dt><dd id="mmd"></dd></div>
+          <div><dt>置换 p 值</dt><dd id="p-value"></dd></div>
+          <div><dt>点级阈值命中</dt><dd id="match-count"></dd></div>
+          <div><dt>嵌入维度</dt><dd id="dimensions"></dd></div>
+        </dl>
+        <p id="distribution-detail" class="note"></p>
+        <section class="card">
+          <div class="card-header">
+            <div><h2>固定参考 PCA</h2><p id="projection-detail" class="note"></p></div>
+            <div class="legend"><span class="reference">参考</span><span class="current">当前</span></div>
+          </div>
+          <canvas id="projection" aria-label="固定参考 PCA 散点图">固定参考 PCA 散点图</canvas>
+          <p id="plot-selection" class="note" aria-live="polite">选择散点查看批次与样本 ID。</p>
+        </section>
+        <div class="analysis-grid">
+          <section class="card">
+            <h2>特征变化</h2>
+            <p class="note">描述统计，按 Wasserstein 距离排序。</p>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th scope="col">维度</th><th scope="col">Wasserstein</th><th scope="col">标准化均值差</th></tr></thead>
+                <tbody id="features"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="card">
+            <h2>样本复核</h2>
+            <p id="calibration-detail" class="note"></p>
+            <details open>
+              <summary id="threshold-label">校准阈值命中</summary>
+              <ol id="matches"></ol>
+            </details>
+            <details>
+              <summary id="top-label">人工复核排序</summary>
+              <ol id="top-k"></ol>
+            </details>
+          </section>
+        </div>
+      </article>
+    </main>
+  </div>
+</body>
+</html>
