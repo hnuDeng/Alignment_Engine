@@ -79,22 +79,24 @@ class TestSandboxCgroupManager:
         mock_container.remove.assert_called_once_with(force=True)
 
     @patch('core.security.sandbox_cgroup_manager.docker')
-    @patch('core.security.sandbox_cgroup_manager.time.time')
+    @patch('core.security.sandbox_cgroup_manager.time')
     def test_execute_script_timeout(self, mock_time, mock_docker):
         mock_client = MagicMock()
         mock_container = MagicMock()
         mock_container.status = 'running'
         mock_client.containers.run.return_value = mock_container
         
-        # Simulate time passing to trigger timeout
-        mock_time.side_effect = [100.0 + i * 2.0 for i in range(20)]
+        # Only the sandbox poller should consume these clock readings.
+        mock_time.time.side_effect = [100.0, 102.0, 111.0]
         
         manager = SandboxCgroupManager()
         manager.client = mock_client
         
         with pytest.raises(ExecutionTimeoutException):
             manager.execute_script("while True: pass", timeout_seconds=10)
-            
+
+        mock_time.sleep.assert_called_once_with(0.1)
+        mock_container.reload.assert_called_once()
         mock_container.kill.assert_called_once()
         mock_container.remove.assert_called_once_with(force=True)
 
